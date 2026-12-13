@@ -10,66 +10,71 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const catalogue = runInNewContext(`${await readFile(path.join(root, 'catalogue-data.js'), 'utf8')}; catalogue`);
 
-test('storefront settings feature bedding first and reference existing images', async () => {
+test('storefront settings reference existing bedsheets and images', async () => {
 	const settings = runInNewContext(`${await readFile(path.join(root, 'catalogue-settings.js'), 'utf8')}; catalogueSettings`);
-	assert.equal(Object.keys(settings.collections)[0], 'Bedsheets');
-	assert.ok(settings.featuredBedsheets.length > 0);
-	for (const id of settings.featuredBedsheets) assert.ok(catalogue.some(product => product.id === id && product.category === 'Bedsheets'));
-	assert.ok(catalogue.some(product => product.id === settings.featuredJewellery && product.category !== 'Bedsheets'));
+	assert.ok(settings.featured.length > 0);
+	for (const id of [...settings.featured, ...settings.newArrivals]) assert.ok(catalogue.some(product => product.id === id), `unknown product ${id}`);
 	for (const [id, image] of Object.entries(settings.covers)) {
 		assert.ok(catalogue.some(product => product.id === id));
 		await readFile(path.join(root, image));
 	}
+	const series = new Set(catalogue.map(product => product.series));
+	for (const name of series) assert.ok(settings.series[name], `missing series copy for ${name}`);
+	for (const bed of settings.beds) assert.ok(series.has(bed.series), `bed ${bed.id} points to unknown series`);
+	assert.match(new URL(settings.storeUrl).hostname, /^www\.amazon\.in$/);
 	new Script(await readFile(path.join(root, 'storefront.js'), 'utf8'));
 });
 
-test('catalogue passes validation and retains supplied marketplace listings', () => {
+test('catalogue is bedsheet-only, complete and links to Amazon India', async () => {
 	const result = spawnSync(process.execPath, [path.join(root, 'import-catalogue.mjs'), '--check'], { encoding: 'utf8' });
 	assert.equal(result.status, 0, result.stderr);
-	for (const [platform, expected] of Object.entries({ amazon: 5, flipkart: 13, meesho: 15 })) {
-		for (const product of catalogue) {
-			assert.ok(!product[platform] || typeof product[platform] === 'string', `${product.id}: keep one ${platform} URL`);
-		}
-		const urls = catalogue.flatMap(product => [].concat(product[platform] || [])).filter(Boolean);
-		assert.equal(new Set(urls).size, urls.length, `${platform}: repeated URL across products`);
-		assert.ok(new Set(urls).size >= expected, `${platform}: expected at least ${expected} listings`);
+	assert.ok(catalogue.length >= 8);
+	const urls = new Set();
+	for (const product of catalogue) {
+		assert.equal(product.category, 'Bedsheets', `${product.id}: only bedsheets belong here`);
+		for (const field of ['series', 'colour', 'hex', 'pattern', 'fabric', 'size', 'fits', 'pillowCovers']) assert.ok(product[field], `${product.id}: missing ${field}`);
+		assert.ok(product.price > 0 && product.mrp >= product.price, `${product.id}: invalid price`);
+		assert.ok(product.highlights.length > 0);
+		assert.match(product.amazon, /^https:\/\/www\.amazon\.in\/dp\/[A-Z0-9]{10}$/);
+		assert.ok(!urls.has(product.amazon), `${product.id}: repeated Amazon URL`);
+		urls.add(product.amazon);
+		for (const image of product.images) await readFile(path.join(root, image));
 	}
-	for (const asin of ['B0HSQPCZL2', 'B0HSSCG1MP', 'B0HSSKYRN2', 'B0HST1912F', 'B0HSSR8V4K']) {
-		assert.ok(catalogue.some(product => product.amazon === `https://www.amazon.in/dp/${asin}`));
+	for (const asin of ['B0HSQPCZL2', 'B0HSSCG1MP', 'B0HSSKYRN2', 'B0HST1912F', 'B0HSSR8V4K', 'B0HV7T721X', 'B0HVJB8PTT', 'B0HVJ4H5FP']) {
+		assert.ok(urls.has(`https://www.amazon.in/dp/${asin}`), `missing ${asin}`);
 	}
-	const ring = catalogue.find(product => product.id === 'crystal-butterfly-ring');
-	assert.equal([].concat(ring.meesho).length, 1);
-	assert.ok(ring.meesho.endsWith('/j5m5m7'));
-	const pendant = catalogue.find(product => product.id === 'open-gold-heart-pendant');
-	assert.equal(pendant.meesho, 'https://www.meesho.com/gold-heart-pendant-with-chain-for-women/p/jc8piv');
-	assert.equal(pendant.images.length, 4);
-	assert.equal(new Set(pendant.images).size, 4);
-	assert.ok(pendant.images.every(image => image.startsWith('assets/products/open-gold-heart-pendant/')));
-	assert.equal(pendant.imageSources.length, 4);
-	assert.ok(pendant.imageSources.every(source => pendant.images.includes(source.file) && source.url.includes('/1169419063/')));
 });
 
-test('marketplace controls show one link per platform and reject unsafe hosts', async () => {
+test('page has no jewellery content or marketplace links other than Amazon', async () => {
 	const html = await readFile(path.join(root, 'index.html'), 'utf8');
-	const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
-	new Script(script);
-	const makeElement = () => ({ children: [], attributes: {}, dataset: {}, append(...children) { this.children.push(...children); }, replaceChildren() { this.children = []; }, setAttribute(name, value) { this.attributes[name] = value; } });
-	const container = makeElement();
-	const context = { URL, document: { createElement: makeElement }, container };
-	runInNewContext(script.slice(0, script.indexOf('const productGrid')) + script.slice(script.indexOf('function createIcon'), script.indexOf('function addGallery')) + `
-		addMarketplaceLinks(container, {name: 'Test', amazon: 'https://www.amazon.in/dp/B0HSQPCZL2', meesho: ['https://www.meesho.com/p/one', 'https://www.meesho.com/p/two']});
-	`, context);
-	assert.deepEqual(container.children.map(control => control.textContent), ['Amazon', 'Meesho']);
-	assert.equal(container.children[1].href, 'https://www.meesho.com/p/one');
-	assert.equal(context.marketplaceUrls({ meesho: ['javascript:alert(1)', 'https://www.meesho.com/p/two'] }, 'meesho')[0], 'https://www.meesho.com/p/two');
-	for (const control of container.children) assert.equal(control.rel, 'noopener noreferrer');
-	for (const url of ['http://amazon.in/', 'https://amazon.in.evil.com/', 'https://user:password@amazon.in/', 'javascript:alert(1)']) {
-		assert.equal(context.validMarketplaceUrl(url, 'amazon'), null);
+	assert.ok(!/jewel|earring|pendant|flipkart|meesho/i.test(html));
+	const js = await readFile(path.join(root, 'storefront.js'), 'utf8');
+	assert.ok(!/flipkart|meesho/i.test(js));
+});
+
+test('SEO files stay in sync with the catalogue and allow search and AI crawlers', async () => {
+	const html = await readFile(path.join(root, 'index.html'), 'utf8');
+	const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+	const list = graph.find(node => node['@type'] === 'ItemList');
+	assert.equal(list.itemListElement.length, catalogue.length, 'run: node build-seo.mjs');
+	for (const [index, product] of catalogue.entries()) {
+		const item = list.itemListElement[index].item;
+		assert.equal(item.name, product.name);
+		assert.equal(item.offers.price, String(product.price));
+		assert.equal(item.offers.url, product.amazon);
+		assert.ok(html.includes(product.name), `${product.id}: missing from static HTML`);
 	}
-	assert.equal(context.marketplaceUrls({ meesho: ['https://www.meesho.com/p/one', 'https://www.meesho.com/p/one'] }, 'meesho').length, 1);
-	assert.equal(context.availabilityText({ amazon: 'https://www.amazon.in/dp/B0HSQPCZL2' }), 'View listing on Amazon');
-	context.addMarketplaceLinks(container, { sample: true, amazon: 'https://www.amazon.in/dp/B0HSQPCZL2' });
-	assert.equal(container.children.length, 0);
+	assert.ok(graph.some(node => node['@type'] === 'FAQPage' && node.mainEntity.length > 0));
+	assert.match(html, /<meta name="robots" content="index, follow/);
+	assert.equal((html.match(/<h1[ >]/g) || []).length, 1);
+	const robots = await readFile(path.join(root, 'robots.txt'), 'utf8');
+	assert.ok(!/^\s*Disallow:\s*\S/mi.test(robots), 'robots.txt must not block pages');
+	for (const bot of ['Googlebot', 'Bingbot', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'PerplexityBot', 'Google-Extended']) assert.match(robots, new RegExp(`User-agent: ${bot}\\nAllow: /`));
+	assert.match(robots, /Sitemap: https:\/\/kriomya\.com\/sitemap\.xml/);
+	const sitemap = await readFile(path.join(root, 'sitemap.xml'), 'utf8');
+	assert.match(sitemap, /<loc>https:\/\/kriomya\.com\/<\/loc>/);
+	assert.match(sitemap, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+	assert.match(await readFile(path.join(root, 'llms.txt'), 'utf8'), /^# KriOmya/);
 });
 
 test('importer preserves custom fields and old photos when a download fails', async context => {

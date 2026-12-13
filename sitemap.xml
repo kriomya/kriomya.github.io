@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://kriomya.com/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image><image:loc>https://kriomya.com/assets/products/feather-bedsheet-navy/957358f4074db39a.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/geometric-leaf-bedsheet-maroon/9348fe2c45dd5662.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/geometric-leaf-bedsheet-brown/99d5096be7ffa8dd.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/kashida-cream-mustard-a/1.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/kashida-cream-mustard-b/1.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/kashida-cream-navy/1.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/geometric-triangle-bedsheet/a0bcc898404433fd.jpg</image:loc></image:image>
+    <image:image><image:loc>https://kriomya.com/assets/products/floral-patchwork-bedsheet/1f718c319366ca0b.jpg</image:loc></image:image>
   </url>
 </urlset>
